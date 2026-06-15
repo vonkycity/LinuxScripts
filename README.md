@@ -141,7 +141,7 @@ ping -c 3 mirrors.tuna.tsinghua.edu.cn    # 测试网络
 ### 功能概览
 
 - **UEFI** 引导，整盘分区
-- **systemd** stage3，**ext4** 根分区
+- **systemd** stage3，根分区可选 **ext4 / Btrfs / XFS**
 - 默认 **国内镜像**（清华 TUNA，可选 USTC / 阿里云 / 官方）
 - **WiFi** 支持（iwd + systemd-networkd），适合无网口设备
 - **预编译内核**（`gentoo-kernel-bin`），减少安装阶段编译
@@ -154,8 +154,18 @@ ping -c 3 mirrors.tuna.tsinghua.edu.cn    # 测试网络
 整盘 (例如 /dev/nvme0n1)
 ├── p1   512 MiB   FAT32   /boot/efi
 ├── p2     2 GiB   swap
-└── p3   剩余空间  ext4    /   (含 /home，无独立 home 分区)
+└── p3   剩余空间  ext4/btrfs/xfs   /   (含 /home，无独立 home 分区)
 ```
+
+安装时可交互选择根分区文件系统：
+
+| 选项 | 文件系统 | 说明 |
+|------|----------|------|
+| 1 | **ext4**（默认） | 成熟稳定，兼容性好 |
+| 2 | **Btrfs** | 支持快照、zstd 压缩；创建 `@` 子卷作为根 |
+| 3 | **XFS** | 大文件与高并发表现好 |
+
+选择 Btrfs 时可额外开启 **zstd 透明压缩**（默认开启）。
 
 ### 使用方法
 
@@ -185,6 +195,7 @@ reboot
 | 镜像源 | 默认清华 TUNA |
 | 网络 | 默认「仅 WiFi」，需填写 SSID / 密码 |
 | 磁盘 | 列出可用磁盘，需输入磁盘名确认 |
+| 文件系统 | 根分区：ext4 / Btrfs / XFS |
 | 基本设置 | 主机名、时区（默认 `Asia/Shanghai`）、locale、键盘 |
 | 编译 | 默认启用 tmpfs 内存盘编译，可写入 fstab 永久保留 |
 | 用户 | 可选创建普通用户 |

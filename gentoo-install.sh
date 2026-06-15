@@ -12,7 +12,7 @@
 # Layout (entire disk):
 #   1. EFI System Partition  512 MiB  FAT32  -> /boot/efi
 #   2. Linux swap              2 GiB  swap
-#   3. Linux root            remainder ext4  -> /
+#   3. Linux root            remainder (ext4 / btrfs / xfs, 可选)  -> /
 #
 set -euo pipefail
 
@@ -64,6 +64,19 @@ WIFI_PASS=""
 USE_RAM_BUILD="y"
 RAM_TMPFS_GB=""
 PERSIST_RAM_BUILD="y"
+ROOT_FS="ext4"
+BTRFS_COMPRESS="y"
+
+declare -A FS_NAMES=(
+    [ext4]="ext4"
+    [btrfs]="Btrfs"
+    [xfs]="XFS"
+)
+declare -A FS_NOTES=(
+    [ext4]="成熟稳定，兼容性好，上手简单（默认）"
+    [btrfs]="支持快照/压缩/校验，适合长期维护 Gentoo"
+    [xfs]="高并发与大文件表现好，RHEL 等常用"
+)
 
 # Partition device paths (set after partitioning)
 PART_ESP=""
@@ -138,12 +151,41 @@ require_root() {
 
 require_commands() {
     local missing=()
-    for cmd in parted mkfs.ext4 mkfs.fat mkswap swapon mount tar wget curl chroot blkid; do
+    for cmd in parted mkfs.fat mkswap swapon mount tar wget curl chroot blkid; do
         command -v "$cmd" &>/dev/null || missing+=("$cmd")
     done
     if ((${#missing[@]} > 0)); then
         die "缺少必要命令 Missing required commands: ${missing[*]}"
     fi
+}
+
+require_commands_for_root_fs() {
+    local missing=()
+    case "$ROOT_FS" in
+        ext4)  command -v mkfs.ext4 &>/dev/null || missing+=(mkfs.ext4) ;;
+        btrfs) command -v mkfs.btrfs &>/dev/null || missing+=(mkfs.btrfs)
+               command -v btrfs &>/dev/null || missing+=(btrfs) ;;
+        xfs)   command -v mkfs.xfs &>/dev/null || missing+=(mkfs.xfs) ;;
+    esac
+    if ((${#missing[@]} > 0)); then
+        die "缺少 ${ROOT_FS} 格式化工具 Missing: ${missing[*]}"
+    fi
+}
+
+root_fs_mount_options() {
+    case "$ROOT_FS" in
+        btrfs)
+            local opts="subvol=@,noatime,space_cache=v2"
+            [[ "$BTRFS_COMPRESS" == "y" ]] && opts="subvol=@,compress=zstd:3,noatime,space_cache=v2"
+            echo "$opts"
+            ;;
+        xfs)   echo "noatime" ;;
+        ext4)  echo "noatime" ;;
+    esac
+}
+
+root_fs_fstab_options() {
+    root_fs_mount_options
 }
 
 check_uefi() {
@@ -365,6 +407,35 @@ select_disk_manual() {
     [[ -n "$DISK" ]] || die "磁盘不能为空 Disk cannot be empty."
 }
 
+select_root_filesystem() {
+    echo
+    info "选择根分区文件系统 Select root filesystem:"
+    local keys=(ext4 btrfs xfs)
+    local i=1
+    for key in "${keys[@]}"; do
+        echo "  ${i}) ${FS_NAMES[$key]}"
+        echo "      ${FS_NOTES[$key]}"
+        ((i++))
+    done
+    local choice
+    read -r -p "请选择 [1] (ext4): " choice
+    choice="${choice:-1}"
+    case "$choice" in
+        1) ROOT_FS="ext4" ;;
+        2) ROOT_FS="btrfs" ;;
+        3) ROOT_FS="xfs" ;;
+        *) die "无效选择 Invalid choice: $choice" ;;
+    esac
+    ok "根文件系统 Root FS: ${FS_NAMES[$ROOT_FS]}"
+
+    if [[ "$ROOT_FS" == "btrfs" ]]; then
+        echo "  Btrfs 将创建 @ 子卷作为根目录，并写入 fstab。"
+        prompt_yes_no BTRFS_COMPRESS "启用 zstd 透明压缩 Enable zstd compression?" "y"
+    fi
+
+    require_commands_for_root_fs
+}
+
 collect_settings() {
     echo
     info "基本系统设置 Basic settings"
@@ -412,7 +483,15 @@ confirm_install() {
     echo " 分区 Layout:"
     echo "   1  ESP   ${ESP_SIZE_MIB} MiB  FAT32   /boot/efi"
     echo "   2  swap  ${SWAP_SIZE_GIB} GiB  swap"
-    echo "   3  root  剩余   ext4    /"
+    if [[ "$ROOT_FS" == "btrfs" ]]; then
+        if [[ "$BTRFS_COMPRESS" == "y" ]]; then
+            echo "   3  root  剩余   btrfs (subvol=@, zstd)  /"
+        else
+            echo "   3  root  剩余   btrfs (subvol=@)  /"
+        fi
+    else
+        echo "   3  root  剩余   ${ROOT_FS}    /"
+    fi
     echo " 引导 Boot:       UEFI + GRUB + systemd stage3"
     echo " 镜像 Mirror:     ${MIRROR_NAMES[$MIRROR_KEY]}"
     echo " 主机名 Hostname: $HOSTNAME"
@@ -452,7 +531,7 @@ partition_disk() {
     parted -s "$DISK" mkpart ESP fat32 1MiB "${esp_end_mib}MiB"
     parted -s "$DISK" set 1 esp on
     parted -s "$DISK" mkpart swap linux-swap "${esp_end_mib}MiB" "${swap_end_mib}MiB"
-    parted -s "$DISK" mkpart root ext4 "${swap_end_mib}MiB" 100%
+    parted -s "$DISK" mkpart root "${ROOT_FS}" "${swap_end_mib}MiB" 100%
 
     partprobe "$DISK" 2>/dev/null || true
     sleep 2
@@ -468,8 +547,35 @@ format_partitions() {
     info "正在格式化 Formatting filesystems ..."
     mkfs.fat -F32 -n EFI "$PART_ESP"
     mkswap -L swap "$PART_SWAP"
-    mkfs.ext4 -F -L root "$PART_ROOT"
-    ok "格式化完成"
+
+    case "$ROOT_FS" in
+        ext4)
+            mkfs.ext4 -F -L root "$PART_ROOT"
+            ;;
+        btrfs)
+            mkfs.btrfs -f -L root "$PART_ROOT"
+            ;;
+        xfs)
+            mkfs.xfs -f -L root "$PART_ROOT"
+            ;;
+        *)
+            die "未知文件系统 Unknown filesystem: $ROOT_FS"
+            ;;
+    esac
+    ok "格式化完成 (${FS_NAMES[$ROOT_FS]})"
+}
+
+setup_btrfs_subvolume() {
+    info "创建 Btrfs 子卷 @ ..."
+    mkdir -p "$MNT"
+    mount "$PART_ROOT" "$MNT"
+    btrfs subvolume create "$MNT/@"
+    umount "$MNT"
+    ok "Btrfs 子卷 @ 已创建"
+}
+
+mount_root_partition() {
+    mount -o "$(root_fs_mount_options)" "$PART_ROOT" "$MNT"
 }
 
 download_stage3() {
@@ -509,7 +615,12 @@ download_stage3() {
 mount_filesystems() {
     info "挂载文件系统 Mounting ..."
     mkdir -p "$MNT"
-    mount "$PART_ROOT" "$MNT"
+
+    if [[ "$ROOT_FS" == "btrfs" ]]; then
+        setup_btrfs_subvolume
+    fi
+
+    mount_root_partition
     mkdir -p "$MNT/boot/efi"
     mount "$PART_ESP" "$MNT/boot/efi"
     swapon "$PART_SWAP"
@@ -562,6 +673,9 @@ WIFI_PASS='$(printf '%s' "$WIFI_PASS" | sed "s/'/'\\\\''/g")'
 USE_RAM_BUILD="${USE_RAM_BUILD}"
 RAM_TMPFS_GB="${RAM_TMPFS_GB}"
 PERSIST_RAM_BUILD="${PERSIST_RAM_BUILD}"
+ROOT_FS="${ROOT_FS}"
+BTRFS_COMPRESS="${BTRFS_COMPRESS}"
+FSTAB_ROOT_OPTS="$(root_fs_fstab_options)"
 UUID_ROOT="${uuid_root}"
 UUID_ESP="${uuid_esp}"
 UUID_SWAP="${uuid_swap}"
@@ -569,10 +683,15 @@ UUID_SWAP="${uuid_swap}"
 # ---- fstab ----
 info "写入 /etc/fstab"
 cat > /etc/fstab <<FSTAB
-UUID=\${UUID_ROOT}  /           ext4  noatime              0 1
+UUID=\${UUID_ROOT}  /           \${ROOT_FS}  \${FSTAB_ROOT_OPTS}  0 1
 UUID=\${UUID_ESP}   /boot/efi   vfat  noatime,fmask=0077,dmask=0077,codepage=437,iocharset=iso8859-1,shortname=mixed,utf8  0 2
 UUID=\${UUID_SWAP}  none        swap  sw                   0 0
 FSTAB
+
+if [[ "\${ROOT_FS}" == "btrfs" ]]; then
+    info "确保安装 Btrfs 工具"
+    emerge --ask=n sys-fs/btrfs-progs
+fi
 
 if [[ "\${USE_RAM_BUILD}" == "y" && "\${PERSIST_RAM_BUILD}" == "y" ]]; then
     echo "tmpfs  /var/tmp/portage  tmpfs  defaults,noatime,mode=1777,size=\${RAM_TMPFS_GB}G  0 0" >> /etc/fstab
@@ -769,6 +888,10 @@ cleanup_and_finish() {
         echo "  连接/管理 WiFi: iwctl station <设备> connect <SSID>"
         echo "  扫描附近网络:   iwctl station <设备> get-networks"
     fi
+    if [[ "$ROOT_FS" == "btrfs" ]]; then
+        echo "  根文件系统:    Btrfs (subvol=@)"
+        echo "  Btrfs 快照:    btrfs subvolume snapshot / /snapshots/before-update-\$(date +%F)"
+    fi
     echo
     echo "  安装日志 Log: $LOG_FILE"
     echo "========================================"
@@ -795,6 +918,7 @@ main() {
     collect_network_settings
     ensure_network
     select_disk
+    select_root_filesystem
     collect_settings
     confirm_install
 
