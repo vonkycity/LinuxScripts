@@ -136,6 +136,83 @@ ping -c 3 mirrors.tuna.tsinghua.edu.cn    # 测试网络
 
 ---
 
+## 在 macOS 上制作 Gentoo Live U 盘
+
+将 Gentoo minimal ISO 写入 U 盘后，才能在目标机器上启动 Live 环境并运行安装脚本。
+
+### 准备工作
+
+1. 从 [Gentoo 官方下载页](https://www.gentoo.org/downloads/) 下载 **amd64 minimal ISO**
+2. 准备 **8GB 以上** U 盘（数据会被清空，请先备份）
+3. 写入前用 `diskutil list` 确认 U 盘设备名，**切勿选错磁盘**
+
+### 方法一：Balena Etcher（推荐）
+
+1. 下载并安装 [Balena Etcher](https://etcher.balena.io/)
+2. **Flash from file** → 选择下载的 `.iso`
+3. **Select target** → 选择 U 盘
+4. 点击 **Flash**，等待完成
+5. 弹出 U 盘，在目标机器上从 U 盘启动
+
+### 方法二：终端 dd
+
+**1. 插入 U 盘，查看设备名**
+
+```bash
+diskutil list
+```
+
+示例输出（U 盘可能是 `/dev/disk4`）：
+
+```
+/dev/disk4 (external, physical)
+   1: DOS_FAT_32 ...    disk4s1
+```
+
+写入时使用 **`/dev/disk4`（整盘）**，不是 `disk4s1`（分区）。
+
+**2. 卸载 U 盘**
+
+```bash
+diskutil unmountDisk /dev/disk4
+```
+
+**3. 写入镜像**
+
+```bash
+sudo dd if=~/Downloads/install-amd64-minimal-*.iso of=/dev/rdisk4 bs=4m status=progress
+```
+
+- `if=`：ISO 文件路径（按实际路径修改）
+- `of=`：U 盘设备，使用 **`/dev/rdisk4`**（`rdisk` 比 `disk` 写入更快）
+- 将 `disk4` 替换为你的实际编号
+
+**4. 完成后弹出**
+
+```bash
+diskutil eject /dev/disk4
+```
+
+### 安全提示
+
+| 注意 | 说明 |
+|------|------|
+| 确认磁盘编号 | 选错设备可能抹掉 Mac 内置硬盘 |
+| 插拔对比 | 插入 U 前后各运行一次 `diskutil list`，多出来的即为 U 盘 |
+| 勿写 `disk0` | 通常是 Mac 系统盘 |
+| 写入后无法读取 | Mac 提示「无法识别」属正常，这是 Linux 启动盘 |
+
+### Apple Silicon 说明
+
+| Mac 类型 | 说明 |
+|----------|------|
+| **Intel Mac** | 可按住 **Option (⌥)** 开机，选择 U 盘启动 amd64 Gentoo |
+| **Apple Silicon (M1/M2/M3 等)** | **无法**直接启动 amd64 ISO，请在 PC / Intel Mac 上使用，或通过 Parallels / UTM 虚拟机安装 |
+
+本仓库脚本面向 **amd64 + UEFI**，适用于 PC 或 Intel Mac 物理机安装。
+
+---
+
 ## gentoo-install.sh — 系统安装
 
 ### 功能概览
@@ -169,7 +246,7 @@ ping -c 3 mirrors.tuna.tsinghua.edu.cn    # 测试网络
 
 ### 使用方法
 
-1. 从 [Gentoo 官方下载页](https://www.gentoo.org/downloads/) 获取 amd64 minimal ISO 并制作启动 U 盘
+1. 从 [Gentoo 官方下载页](https://www.gentoo.org/downloads/) 获取 amd64 minimal ISO，在 macOS 上 [制作 Live U 盘](#在-macos-上制作-gentoo-live-u-盘)
 2. 将脚本复制到 Live 环境（见上文 [如何将脚本复制到 Live 环境](#如何将脚本复制到-live-环境)）
 3. 从 U 盘启动；若 Live 未联网，脚本会尝试用你输入的 WiFi 信息连接
 4. 运行脚本：
