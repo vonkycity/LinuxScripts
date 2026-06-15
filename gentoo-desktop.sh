@@ -16,10 +16,10 @@ readonly LOG_FILE="/var/log/gentoo-desktop.log"
 # Mirrors (China-first defaults)
 # ---------------------------------------------------------------------------
 declare -A MIRROR_NAMES=(
-    [tuna]="清华大学 TUNA"
-    [ustc]="中国科学技术大学 USTC"
-    [aliyun]="阿里云 Aliyun"
-    [official]="Gentoo 官方 Official"
+    [tuna]="Tsinghua TUNA (China)"
+    [ustc]="USTC (China)"
+    [aliyun]="Aliyun (China)"
+    [official]="Gentoo Official"
 )
 declare -A MIRROR_RSYNC=(
     [tuna]="rsync://mirrors.tuna.tsinghua.edu.cn/gentoo-portage"
@@ -36,7 +36,7 @@ declare -A DE_NAMES=(
     [cinnamon]="Cinnamon"
     [mate]="MATE"
     [lxqt]="LXQt"
-    [i3]="i3 (平铺窗口管理器)"
+    [i3]="i3 (tiling window manager)"
 )
 declare -A DE_PACKAGES=(
     [kde]="kde-plasma/plasma-meta"
@@ -57,17 +57,17 @@ declare -A DE_DEFAULT_DM=(
     [i3]="x11-misc/lightdm"
 )
 declare -A DE_NOTES=(
-    [kde]="功能全面，依赖较多，编译时间长（数小时）"
-    [gnome]="现代桌面，与 systemd 集成好，编译时间较长"
-    [xfce]="轻量稳定，资源占用低，适合日常使用"
-    [cinnamon]="类 Windows 布局，基于 GNOME 技术栈"
-    [mate]="GNOME 2 风格，经典传统桌面"
-    [lxqt]="非常轻量，基于 Qt"
-    [i3]="极简平铺 WM，需一定学习成本，编译快"
+    [kde]="Full-featured; large deps; long compile (hours)"
+    [gnome]="Modern desktop; good systemd integration"
+    [xfce]="Lightweight and stable for daily use"
+    [cinnamon]="Windows-like layout; GNOME stack"
+    [mate]="Classic GNOME 2 style desktop"
+    [lxqt]="Very lightweight; Qt-based"
+    [i3]="Minimal tiling WM; quick compile"
 )
 
 declare -A DM_NAMES=(
-    [auto]="自动（按桌面环境推荐）"
+    [auto]="Auto (recommended for desktop)"
     [sddm]="SDDM"
     [gdm]="GDM"
     [lightdm]="LightDM"
@@ -129,12 +129,12 @@ prompt_yes_no() {
 # Pre-flight
 # ---------------------------------------------------------------------------
 require_root() {
-    [[ $EUID -eq 0 ]] || die "请使用 root 权限运行 Please run as root."
+    [[ $EUID -eq 0 ]] || die "Please run as root."
 }
 
 require_gentoo() {
-    [[ -f /etc/gentoo-release ]] || die "未检测到 Gentoo 系统 (/etc/gentoo-release 不存在)。"
-    ok "Gentoo 系统: $(cat /etc/gentoo-release)"
+    [[ -f /etc/gentoo-release ]] || die "Gentoo system not detected (/etc/gentoo-release missing)."
+    ok "Gentoo: $(cat /etc/gentoo-release)"
 }
 
 require_commands() {
@@ -142,7 +142,7 @@ require_commands() {
     for cmd in emerge eselect systemctl; do
         command -v "$cmd" &>/dev/null || missing+=("$cmd")
     done
-    ((${#missing[@]} == 0)) || die "缺少必要命令 Missing: ${missing[*]}"
+    ((${#missing[@]} == 0)) || die "Missing required commands: ${missing[*]}"
 }
 
 detect_mem_gb() {
@@ -161,28 +161,28 @@ setup_ram_build() {
     if [[ "$USE_RAM_BUILD" != "y" ]]; then
         return 0
     fi
-    info "挂载内存编译目录 tmpfs ${RAM_TMPFS_GB}G -> /var/tmp/portage"
+    info "Mounting build tmpfs ${RAM_TMPFS_GB}G -> /var/tmp/portage"
     mkdir -p /var/tmp/portage
     if mountpoint -q /var/tmp/portage && ! mount | grep -q 'tmpfs on /var/tmp/portage'; then
-        warn "/var/tmp/portage 已挂载为非 tmpfs，跳过"
+        warn "/var/tmp/portage mounted non-tmpfs; skipping"
         return 0
     fi
     if mountpoint -q /var/tmp/portage; then
         umount /var/tmp/portage 2>/dev/null || true
     fi
     mount -t tmpfs -o "size=${RAM_TMPFS_GB}G,noatime,mode=1777" tmpfs /var/tmp/portage
-    ok "内存盘已挂载"
+    ok "RAM tmpfs mounted"
 }
 
 # ---------------------------------------------------------------------------
 # Interactive configuration
 # ---------------------------------------------------------------------------
 select_mirror() {
-    prompt_yes_no SYNC_PORTAGE "同步 Portage 树 (emerge --sync) Sync portage tree?" "y"
+    prompt_yes_no SYNC_PORTAGE "Sync Portage tree (emerge --sync)?" "y"
     [[ "$SYNC_PORTAGE" != "y" ]] && return 0
 
     echo
-    info "选择 Portage 镜像 Select mirror:"
+    info "Select Portage mirror:"
     local keys=(tuna ustc aliyun official)
     local i=1
     for key in "${keys[@]}"; do
@@ -190,21 +190,21 @@ select_mirror() {
         ((i++))
     done
     local choice
-    read -r -p "请选择 [1]: " choice
+    read -r -p "Choose [1]: " choice
     choice="${choice:-1}"
     case "$choice" in
         1) MIRROR_KEY="tuna" ;;
         2) MIRROR_KEY="ustc" ;;
         3) MIRROR_KEY="aliyun" ;;
         4) MIRROR_KEY="official" ;;
-        *) die "无效选择 Invalid choice: $choice" ;;
+        *) die "Invalid choice: $choice" ;;
     esac
-    ok "镜像: ${MIRROR_NAMES[$MIRROR_KEY]}"
+    ok "Mirror: ${MIRROR_NAMES[$MIRROR_KEY]}"
 }
 
 select_desktop() {
     echo
-    info "选择桌面环境 Select desktop environment:"
+    info "Select desktop environment:"
     local keys=(kde gnome xfce cinnamon mate lxqt i3)
     local i=1
     for key in "${keys[@]}"; do
@@ -213,7 +213,7 @@ select_desktop() {
         ((i++))
     done
     local choice
-    read -r -p "请选择 [3] (Xfce): " choice
+    read -r -p "Choose [3] (Xfce): " choice
     choice="${choice:-3}"
     case "$choice" in
         1) DE_KEY="kde" ;;
@@ -223,28 +223,28 @@ select_desktop() {
         5) DE_KEY="mate" ;;
         6) DE_KEY="lxqt" ;;
         7) DE_KEY="i3" ;;
-        *) die "无效选择 Invalid choice: $choice" ;;
+        *) die "Invalid choice: $choice" ;;
     esac
-    ok "桌面环境: ${DE_NAMES[$DE_KEY]}"
+    ok "Desktop: ${DE_NAMES[$DE_KEY]}"
 }
 
 select_display_manager() {
     echo
-    info "选择显示管理器 (登录界面) Select display manager:"
-    echo "  推荐 for ${DE_NAMES[$DE_KEY]}: ${DE_DEFAULT_DM[$DE_KEY]##*/}"
-    echo "  1) 自动 (推荐) Auto"
-    echo "  2) SDDM  (KDE 常用)"
-    echo "  3) GDM   (GNOME 常用)"
-    echo "  4) LightDM (通用)"
+    info "Select display manager:"
+    echo "  Recommended for ${DE_NAMES[$DE_KEY]}: ${DE_DEFAULT_DM[$DE_KEY]##*/}"
+    echo "  1) Auto (recommended)"
+    echo "  2) SDDM  (common for KDE)"
+    echo "  3) GDM   (common for GNOME)"
+    echo "  4) LightDM (universal)"
     local choice
-    read -r -p "请选择 [1]: " choice
+    read -r -p "Choose [1]: " choice
     choice="${choice:-1}"
     case "$choice" in
         1) DM_KEY="auto" ;;
         2) DM_KEY="sddm" ;;
         3) DM_KEY="gdm" ;;
         4) DM_KEY="lightdm" ;;
-        *) die "无效选择 Invalid choice: $choice" ;;
+        *) die "Invalid choice: $choice" ;;
     esac
 }
 
@@ -262,26 +262,26 @@ resolve_display_manager_pkg() {
 
 select_gpu() {
     echo
-    info "选择显卡驱动 Select GPU driver:"
-    echo "  1) 自动检测 / 通用 (mesa) Auto"
+    info "Select GPU driver:"
+    echo "  1) Auto detect / generic (Mesa)"
     echo "  2) Intel"
     echo "  3) AMD (amdgpu)"
-    echo "  4) NVIDIA (闭源驱动，编译慢)"
+    echo "  4) NVIDIA (proprietary, slow compile)"
     local choice
-    read -r -p "请选择 [1]: " choice
+    read -r -p "Choose [1]: " choice
     choice="${choice:-1}"
     case "$choice" in
         1) GPU_KEY="auto" ;;
         2) GPU_KEY="intel" ;;
         3) GPU_KEY="amd" ;;
         4) GPU_KEY="nvidia" ;;
-        *) die "无效选择 Invalid choice: $choice" ;;
+        *) die "Invalid choice: $choice" ;;
     esac
 }
 
 select_user() {
     echo
-    info "将用户加入 desktop 组 (video, audio, ...) Add user to desktop groups"
+    info "Add user to desktop groups (video, audio, ...)"
     local users=()
     while IFS= read -r u; do
         [[ "$u" -ge 1000 ]] 2>/dev/null || continue
@@ -289,42 +289,42 @@ select_user() {
     done < <(awk -F: '$3 >= 1000 && $3 < 65534 { print $1 }' /etc/passwd)
 
     if ((${#users[@]} == 0)); then
-        warn "未找到普通用户，跳过加组。"
+        warn "No regular users found; skipping group setup."
         DESKTOP_USER=""
         return
     fi
 
-    echo "  可用用户: ${users[*]}"
-    prompt_default DESKTOP_USER "输入用户名 Username" "${users[0]}"
-    id "$DESKTOP_USER" &>/dev/null || die "用户不存在: $DESKTOP_USER"
+    echo "  Available users: ${users[*]}"
+    prompt_default DESKTOP_USER "Username" "${users[0]}"
+    id "$DESKTOP_USER" &>/dev/null || die "User does not exist: $DESKTOP_USER"
 }
 
 collect_options() {
     echo
-    info "附加组件 Additional components"
-    prompt_yes_no INSTALL_CJK "安装中文字体 (Noto CJK) Install CJK fonts?" "y"
-    prompt_yes_no INSTALL_FCITX "安装中文输入法 (Fcitx 5) Install Fcitx 5?" "y"
-    echo "  浏览器: 1=Firefox  2=Chromium  3=不安装"
+    info "Additional components"
+    prompt_yes_no INSTALL_CJK "Install CJK fonts (Noto CJK)?" "y"
+    prompt_yes_no INSTALL_FCITX "Install Fcitx 5 input method?" "y"
+    echo "  Browser: 1=Firefox  2=Chromium  3=none"
     local browser_choice
-    read -r -p "请选择 [1]: " browser_choice
+    read -r -p "Choose [1]: " browser_choice
     browser_choice="${browser_choice:-1}"
     case "$browser_choice" in
         1) INSTALL_BROWSER="firefox" ;;
         2) INSTALL_BROWSER="chromium" ;;
         3) INSTALL_BROWSER="none" ;;
-        *) die "无效选择" ;;
+        *) die "Invalid choice" ;;
     esac
 
     echo
     local mem_gb
     mem_gb="$(detect_mem_gb)"
     RAM_TMPFS_GB="${RAM_TMPFS_GB:-$(suggest_ram_tmpfs_gb "$mem_gb")}"
-    echo "  内存 RAM: ${mem_gb} GiB"
-    prompt_yes_no USE_RAM_BUILD "使用内存盘编译 (tmpfs) Use RAM disk for builds?" "y"
+    echo "  RAM: ${mem_gb} GiB"
+    prompt_yes_no USE_RAM_BUILD "Use RAM disk (tmpfs) for builds?" "y"
     if [[ "$USE_RAM_BUILD" == "y" ]]; then
-        prompt_default RAM_TMPFS_GB "内存盘大小 (GiB)" "$RAM_TMPFS_GB"
+        prompt_default RAM_TMPFS_GB "RAM tmpfs size (GiB)" "$RAM_TMPFS_GB"
     fi
-    prompt_default CPU_CORES "并行编译线程 MAKEOPTS -j" "$CPU_CORES"
+    prompt_default CPU_CORES "MAKEOPTS -j (parallel jobs)" "$CPU_CORES"
 }
 
 confirm_install() {
@@ -333,23 +333,23 @@ confirm_install() {
 
     echo
     echo "========================================"
-    echo " 桌面安装摘要 Desktop install summary"
+    echo " Desktop install summary"
     echo "========================================"
-    echo " 桌面 DE:         ${DE_NAMES[$DE_KEY]}"
-    echo " 软件包:          ${DE_PACKAGES[$DE_KEY]}"
-    echo " 显示管理器 DM:   ${dm_pkg}"
-    echo " 显卡 GPU:        ${GPU_KEY}"
-    [[ -n "$DESKTOP_USER" ]] && echo " 用户 User:       ${DESKTOP_USER}"
-    [[ "$INSTALL_CJK" == "y" ]] && echo " 中文字体:        是"
-    [[ "$INSTALL_FCITX" == "y" ]] && echo " 中文输入法:      Fcitx 5"
-    [[ "$INSTALL_BROWSER" != "none" ]] && echo " 浏览器:          ${INSTALL_BROWSER}"
-    [[ "$USE_RAM_BUILD" == "y" ]] && echo " 内存盘编译:      ${RAM_TMPFS_GB} GiB"
+    echo " Desktop:         ${DE_NAMES[$DE_KEY]}"
+    echo " Packages:        ${DE_PACKAGES[$DE_KEY]}"
+    echo " Display manager: ${dm_pkg}"
+    echo " GPU:             ${GPU_KEY}"
+    [[ -n "$DESKTOP_USER" ]] && echo " User:            ${DESKTOP_USER}"
+    [[ "$INSTALL_CJK" == "y" ]] && echo " CJK fonts:       yes"
+    [[ "$INSTALL_FCITX" == "y" ]] && echo " Input method:    Fcitx 5"
+    [[ "$INSTALL_BROWSER" != "none" ]] && echo " Browser:         ${INSTALL_BROWSER}"
+    [[ "$USE_RAM_BUILD" == "y" ]] && echo " RAM build:       ${RAM_TMPFS_GB} GiB tmpfs"
     echo " MAKEOPTS:        -j${CPU_CORES}"
     echo "========================================"
     echo
-    warn "桌面环境编译可能耗时数小时，请确保网络稳定、电源充足。"
-    prompt_yes_no CONFIRM "确认开始安装 Confirm install?" "n"
-    [[ "$CONFIRM" == "y" ]] || die "已取消 Aborted."
+    warn "Desktop compile may take hours; ensure stable network and power."
+    prompt_yes_no CONFIRM "Confirm install?" "n"
+    [[ "$CONFIRM" == "y" ]] || die "Aborted."
 }
 
 # ---------------------------------------------------------------------------
@@ -358,7 +358,7 @@ confirm_install() {
 configure_portage_mirror() {
     [[ "$SYNC_PORTAGE" != "y" ]] && return 0
 
-    info "配置 Portage 镜像"
+    info "Configuring Portage mirror"
     mkdir -p /etc/portage/repos.conf
     if [[ -f /etc/portage/repos.conf/gentoo.conf ]]; then
         if grep -q '^sync-uri' /etc/portage/repos.conf/gentoo.conf; then
@@ -380,13 +380,13 @@ auto-sync = yes
 EOF
     fi
 
-    info "同步 Portage 树..."
+    info "Syncing Portage tree..."
     emerge --sync
-    ok "Portage 同步完成"
+    ok "Portage sync complete"
 }
 
 configure_makeconf() {
-    info "配置 make.conf 编译选项"
+    info "Configuring make.conf build options"
     if ! grep -q '^MAKEOPTS=' /etc/portage/make.conf 2>/dev/null; then
         echo "MAKEOPTS=\"-j${CPU_CORES}\"" >> /etc/portage/make.conf
     fi
@@ -421,20 +421,20 @@ configure_gpu() {
 
     if [[ -n "$video_cards" ]]; then
         if grep -q '^VIDEO_CARDS=' /etc/portage/make.conf 2>/dev/null; then
-            warn "make.conf 已有 VIDEO_CARDS，请手动确认是否包含所需驱动。"
+            warn "VIDEO_CARDS already set in make.conf; verify drivers manually."
         else
             echo "VIDEO_CARDS=\"${video_cards}\"" >> /etc/portage/make.conf
         fi
     fi
 
     if ((${#extra_packages[@]} > 0)); then
-        info "安装 NVIDIA 驱动..."
+        info "Installing NVIDIA drivers..."
         emerge --ask=n "${extra_packages[@]}"
     fi
 }
 
 configure_desktop_use_flags() {
-    info "写入桌面相关 USE 配置"
+    info "Writing desktop USE flags"
     mkdir -p /etc/portage/package.use
     local use_file="/etc/portage/package.use/gentoo-desktop"
 
@@ -452,7 +452,7 @@ EOF
             ;;
         gnome)
             cat >> "$use_file" <<'EOF'
-# gnome-base/gnome 在 systemd profile 下通常无需额外 USE
+# gnome-base/gnome: no extra USE needed on systemd profile
 EOF
             ;;
     esac
@@ -460,20 +460,20 @@ EOF
 
 add_user_to_groups() {
     [[ -z "$DESKTOP_USER" ]] && return 0
-    info "将 ${DESKTOP_USER} 加入 desktop 相关组"
+    info "Adding ${DESKTOP_USER} to desktop groups"
     local groups=(video audio usb input plugdev)
     [[ "$DE_KEY" == "i3" ]] && groups+=(wheel)
     for g in "${groups[@]}"; do
         getent group "$g" &>/dev/null && usermod -aG "$g" "$DESKTOP_USER" || true
     done
-    ok "用户组配置完成"
+    ok "User groups configured"
 }
 
 # ---------------------------------------------------------------------------
 # Installation
 # ---------------------------------------------------------------------------
 install_base_stack() {
-    info "安装基础图形栈 (Xorg, Mesa, PipeWire)..."
+    info "Installing base graphics stack (Xorg, Mesa, PipeWire)..."
     emerge --ask=n \
         x11-base/xorg-server \
         x11-base/xorg-xinit \
@@ -481,7 +481,7 @@ install_base_stack() {
         x11-apps/xauth \
         x11-apps/xinit
 
-    info "安装 PipeWire 音频..."
+    info "Installing PipeWire audio..."
     emerge --ask=n media-video/pipewire media-video/wireplumber
     systemctl enable pipewire.service wireplumber.service 2>/dev/null || true
 }
@@ -490,11 +490,11 @@ install_desktop() {
     local dm_pkg
     dm_pkg="$(resolve_display_manager_pkg)"
 
-    info "安装桌面环境: ${DE_NAMES[$DE_KEY]} (耗时较长)..."
+    info "Installing desktop: ${DE_NAMES[$DE_KEY]} (may take a while)..."
     # shellcheck disable=SC2086
     emerge --ask=n ${DE_PACKAGES[$DE_KEY]}
 
-    info "安装显示管理器: ${dm_pkg##*/}..."
+    info "Installing display manager: ${dm_pkg##*/}..."
     emerge --ask=n "$dm_pkg"
 
     case "$dm_pkg" in
@@ -533,7 +533,7 @@ install_extras() {
     )
 
     if ((${#packages[@]} > 0)); then
-        info "安装附加组件..."
+        info "Installing additional packages..."
         emerge --ask=n "${packages[@]}"
     fi
 
@@ -556,29 +556,28 @@ print_finish() {
 
     echo
     echo "========================================"
-    ok "桌面环境安装完成！Desktop installation complete!"
+    ok "Desktop installation complete!"
     echo "========================================"
     echo
-    echo "  桌面 DE:       ${DE_NAMES[$DE_KEY]}"
-    echo "  显示管理器:    ${dm_pkg##*/}"
+    echo "  Desktop:       ${DE_NAMES[$DE_KEY]}"
+    echo "  Display mgr:   ${dm_pkg##*/}"
     echo
-    echo "  重启进入图形界面 Reboot into desktop:"
+    echo "  Reboot into desktop:"
     echo "    reboot"
     echo
     if [[ "$INSTALL_FCITX" == "y" ]]; then
-        echo "  输入法: 登录后运行 fcitx5 或使用自动配置"
-        echo "          若未生效，请重新登录并在 ~/.profile 加入:"
-        echo "          export GTK_IM_MODULE=fcitx"
-        echo "          export QT_IM_MODULE=fcitx"
-        echo "          export XMODIFIERS=@im=fcitx"
+        echo "  Input method: fcitx5 should autostart; if not, re-login and add to ~/.profile:"
+        echo "    export GTK_IM_MODULE=fcitx"
+        echo "    export QT_IM_MODULE=fcitx"
+        echo "    export XMODIFIERS=@im=fcitx"
         echo
     fi
     if [[ "$DE_KEY" == "i3" ]]; then
-        echo "  i3: 首次登录后需创建 ~/.config/i3/config"
-        echo "      可运行: i3-config-wizard  或  cp /etc/i3/config ~/.config/i3/"
+        echo "  i3: create ~/.config/i3/config on first login"
+        echo "      run: i3-config-wizard  or  cp /etc/i3/config ~/.config/i3/"
         echo
     fi
-    echo "  日志 Log: $LOG_FILE"
+    echo "  Log: $LOG_FILE"
     echo "========================================"
 }
 
@@ -590,7 +589,6 @@ main() {
     touch "$LOG_FILE"
 
     echo "========================================"
-    echo " Gentoo 桌面环境交互式安装脚本"
     echo " Interactive Gentoo Desktop Installer"
     echo "========================================"
     echo
